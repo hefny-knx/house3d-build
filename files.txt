@@ -10,5 +10,6 @@ assets/scan-BSjUEPzX.js
 assets/scan-DrPONqNR.css
 index.html
 media/acs-logo.png
+media/acs-siren.mp3
 media/acs-tv.jpg
 plans/demo.json
