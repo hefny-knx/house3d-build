@@ -131,10 +131,12 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
 
   const furniture = [];
   const lights = [];
+  const order = [];
   const put = (yard, type, u, v, rot = 0, extra = {}) => furniture.push({ type, pos: at(yard, u, v), rot: rotOf(yard, rot), level: LANDSCAPE_ID, ...extra });
   const lamp = (yard, id, name, type, u, v, extra = {}) => {
     const { rot = 0, ...rest } = extra;
     lights.push({ id, name, type, room: yard === 'front' ? 'yard.front' : 'yard.back', pos: at(yard, u, v), rot: rotOf(yard, rot), ...rest });
+    order.push({ id, yard, type, d: v + Math.abs(u) * 0.15 }); // for the sequence scenes: from the house outwards
   };
   const spread = (n, w) => Array.from({ length: n }, (_, i) => -w / 2 + (w * (i + 0.5)) / n);
   const upper = house[1];
@@ -312,7 +314,7 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
     spread(nPool, mainW).forEach((u) => { np++; lamp('back', `back.pool${np}`, `Pool light ${np}`, 'poolLight', r3(mainU + u), r3(v), { rot, led: '#38c8ff' }); });
   }
   lamp('back', 'back.poolLed', 'Pool LED', 'poolLed', poolU, poolV, { length: r3(poolW), depth: r3(poolD), led: '#2fb6ff', hitLength: r3(mainW), hitX: r3(-(poolW - mainW) / 2) });
-  lamp('back', 'back.jacuzzi', 'Jacuzzi', 'jacuzzi', r3(poolU + poolW / 2 - spaW / 2), poolV, { length: r3(spaW - 0.15), depth: r3(poolD - 0.1), led: '#7fe8ff' });
+  lamp('back', 'back.jacuzzi', 'Jacuzzi', 'jacuzzi', r3(poolU + poolW / 2 - spaW / 2), poolV, { length: r3(spaW - 0.15), depth: r3(poolD - 0.1), led: '#7fe8ff', confirm: true });
   // the bar, on the far side from the pergola, by the terrace
   const barU = W / 2 - side - 1.6;
   put('back', 'bar', barU, 4.6, 0, { width: 2.4 });
@@ -350,7 +352,16 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   [[-W / 2 + 1, 3.6], [W / 2 - 1, 3.6], [-W / 2 + 1, Db - 2.6], [W / 2 - 1, Db - 2.6]].forEach(([u, v], i) =>
     lamp('back', `back.speaker${i + 1}`, `Garden speaker ${i + 1}`, 'speaker', u, v, { style: 'garden', rot: u < 0 ? 90 : -90 }));
 
-  return { level, rooms, furniture, lights, openings };
+  // two scenes that light each yard one lamp after another (0.3 s apart), from the house outwards
+  const NOT_LIGHT = ['speaker', 'tv', 'slidingGate', 'jacuzzi'];
+  const seq = (yard) => Object.fromEntries(order.filter((o) => o.yard === yard && !NOT_LIGHT.includes(o.type))
+    .sort((a, b) => a.d - b.d).map((o) => [o.id, { on: true, brightness: 1 }]));
+  const scenes = [
+    { id: 'frontyard', name: 'Front yard', icon: 'garden', toggle: true, sequence: 0.3, lights: seq('front') },
+    { id: 'backyard', name: 'Backyard', icon: 'poolLight', toggle: true, sequence: 0.3, lights: seq('back') },
+  ];
+
+  return { level, rooms, furniture, lights, openings, scenes };
 }
 
 /** The plan with its landscape (re)made: the old landscape's rooms, pieces and lamps go first. */
@@ -374,6 +385,8 @@ export function withLandscape(doc, opts = {}) {
   const made = makeLandscape(out, o);
   out.openings.push(...made.openings.map((x) => ({ ...x, landscape: true })));
   out.levels.push(made.level);
+  // the yard scenes come again too (the user's other scenes stay)
+  out.scenes = [...(out.scenes || []).filter((s) => !made.scenes.some((m) => m.id === s.id)), ...made.scenes];
   out.rooms.push(...made.rooms);
   out.furniture.push(...made.furniture);
   for (const l of made.lights) {
