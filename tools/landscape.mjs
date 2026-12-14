@@ -83,7 +83,7 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
         return [s * ((x - cx) * tx + (z - cz) * tz), s * ((x - cx) * fx + (z - cz) * fz) - across / 2];
       });
       const u0 = Math.min(...cs.map((c) => c[0])), u1 = Math.max(...cs.map((c) => c[0]));
-      if (u < u0 + 0.15 || u > u1 - 0.15) continue;
+      if (u < u0 - 0.01 || u > u1 + 0.01) continue;
       const v = Math.max(...cs.map((c) => c[1]));
       if (best == null || v > best) best = v;
     }
