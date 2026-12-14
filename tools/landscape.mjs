@@ -174,12 +174,19 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   gates.sort((a, b) => a[0] - b[0]);
   const WALL_H = 1.9;
   let from = -W / 2;
+  const spans = []; // the wall either side of each gate
   for (const [u, w, kind] of [...gates, [W / 2 + 0.11, 0, 'end']]) {
     const to = u - w / 2;
     if (to - from > 0.2) put('front', 'gardenWall', r3((from + to) / 2), Df - 0.11, 0, { width: r3(to - from), height: WALL_H });
-    if (kind !== 'end') put('front', 'gate', u, Df - 0.11, 0, { width: w, height: kind === 'car' ? 1.8 : 2.1, kind });
+    spans.push(to - from);
     from = u + w / 2;
   }
+  gates.forEach(([u, w, kind], i) => {
+    if (kind === 'door') { put('front', 'gate', u, Df - 0.11, 0, { width: w, height: 2.1, kind }); return; }
+    // the car gate is a device: a tap slides it open behind the longer stretch of wall beside it
+    const slide = spans[i] >= spans[i + 1] ? -1 : 1;
+    lamp('front', `front.gate${i ? i + 1 : ''}`, 'Car gate', 'slidingGate', u, Df - 0.11, { length: w, height: 1.8, slide });
+  });
   // the side walls run the whole plot, front wall to back wall
   const sideLen = Df + across + backDepth;
   for (const sgn of [-1, 1]) {
