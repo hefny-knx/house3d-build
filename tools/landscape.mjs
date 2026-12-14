@@ -354,11 +354,16 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
 
   // two scenes that light each yard one lamp after another (0.3 s apart), from the house outwards
   const NOT_LIGHT = ['speaker', 'tv', 'slidingGate', 'jacuzzi'];
-  const seq = (yard) => Object.fromEntries(order.filter((o) => o.yard === yard && !NOT_LIGHT.includes(o.type))
-    .sort((a, b) => a.d - b.d).map((o) => [o.id, { on: true, brightness: 1 }]));
+  // each kind of lamp comes on together (all the wall lights, then all the uplights...), the kinds
+  // one after another in the order they first stand from the house outwards
+  const seq = (yard) => {
+    const list = order.filter((o) => o.yard === yard && !NOT_LIGHT.includes(o.type)).sort((a, b) => a.d - b.d);
+    const kinds = [...new Set(list.map((o) => o.type))];
+    return Object.fromEntries(kinds.flatMap((k, step) => list.filter((o) => o.type === k).map((o) => [o.id, { on: true, brightness: 1, step }])));
+  };
   const scenes = [
-    { id: 'frontyard', name: 'Front yard', icon: 'garden', toggle: true, sequence: 0.3, lights: seq('front') },
-    { id: 'backyard', name: 'Backyard', icon: 'poolLight', toggle: true, sequence: 0.3, lights: seq('back') },
+    { id: 'frontyard', name: 'Front yard', icon: 'garden', toggle: true, sequence: 0.25, lights: seq('front') },
+    { id: 'backyard', name: 'Backyard', icon: 'poolLight', toggle: true, sequence: 0.25, lights: seq('back') },
   ];
 
   return { level, rooms, furniture, lights, openings, scenes };
