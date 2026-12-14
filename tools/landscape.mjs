@@ -90,6 +90,24 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
     return best == null ? null : r3(best);
   };
 
+  // The windows of the ground floor on a facade, as u ranges (with the shutter's width round them);
+  // a wall light at u moves to the nearest stretch of plain wall.
+  const clearOfWindows = (yard, u) => {
+    const s = yard === 'front' ? 1 : -1;
+    const spans = [];
+    for (const o of doc.openings || []) {
+      if (o.type !== 'window' || !onLevel(o, firstId)) continue;
+      const ends = [o.from, o.to].map(([x, z]) => [s * ((x - cx) * tx + (z - cz) * tz), s * ((x - cx) * fx + (z - cz) * fz) - across / 2]);
+      const fv0 = facadeV(yard, (ends[0][0] + ends[1][0]) / 2);
+      if (fv0 == null || Math.abs(ends[0][1] - fv0) > 0.15 || Math.abs(ends[1][1] - fv0) > 0.15) continue;
+      spans.push([Math.min(ends[0][0], ends[1][0]) - 0.45, Math.max(ends[0][0], ends[1][0]) + 0.45]);
+    }
+    const hit = spans.find(([a, b]) => u > a && u < b);
+    if (!hit) return u;
+    const options = [hit[0], hit[1]].filter((c) => !spans.some(([a, b]) => c > a + 1e-6 && c < b - 1e-6) && facadeV(yard, c) != null);
+    return options.length ? options.sort((p, q) => Math.abs(p - u) - Math.abs(q - u))[0] : null;
+  };
+
   // the lawns: the two yards, the strips beside the house, and whatever of the house's outline
   // the ground floor does not cover (under an overhang, a courtyard)
   const frontRect = yardRect('front', -W / 2, W / 2, 0, frontDepth);
@@ -213,16 +231,18 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   });
   // in-ground uplights washing the facade, all along it
   const nUp = Math.max(2, Math.round(along / 2.6));
-  spread(nUp, along - 1).forEach((u, i) => {
-    const v = fv(u);
+  spread(nUp, along - 1).forEach((u0, i) => {
+    const u = clearOfWindows('front', u0); // on the wall between windows, not washing a shutter
+    const v = u == null ? null : fv(u);
     if (v == null || busy(u, 0.2) || beds.some((b) => Math.abs(u - b) < bedW / 2 + 0.25)) return;
-    lamp('front', `front.up${i + 1}`, `Facade uplight ${i + 1}`, 'uplight', u, v + 0.35, { beam: true, reach: floorTop + 0.6, intensity: 6, led: 3000 });
+    lamp('front', `front.up${i + 1}`, `Facade uplight ${i + 1}`, 'uplight', r3(u), v + 0.35, { beam: true, reach: floorTop + 0.6, intensity: 6, led: 3000 });
   });
   // wall lights on the facade: either side of the front door, and at both ends
   const dw = (door?.w ?? 1) / 2 + 0.4;
-  [[doorU - dw, 1], [doorU + dw, 2], [Math.min(...indoorGround.flatMap((g) => [[g.x, g.z], [g.x + g.w, g.z + g.d]].map(([x, z]) => (x - cx) * tx + (z - cz) * tz))) + 0.8, 3], [Math.max(...indoorGround.flatMap((g) => [[g.x, g.z], [g.x + g.w, g.z + g.d]].map(([x, z]) => (x - cx) * tx + (z - cz) * tz))) - 0.8, 4]].forEach(([u, n]) => {
-    const v = fv(u);
-    if (v != null) lamp('front', `front.wall${n}`, `Facade wall light ${n}`, 'updown', u, v + 0.2, { y: r3(raise + 1.9), led: 3000 });
+  [[doorU - dw, 1], [doorU + dw, 2], [Math.min(...indoorGround.flatMap((g) => [[g.x, g.z], [g.x + g.w, g.z + g.d]].map(([x, z]) => (x - cx) * tx + (z - cz) * tz))) + 0.8, 3], [Math.max(...indoorGround.flatMap((g) => [[g.x, g.z], [g.x + g.w, g.z + g.d]].map(([x, z]) => (x - cx) * tx + (z - cz) * tz))) - 0.8, 4]].forEach(([u0, n]) => {
+    const u = clearOfWindows('front', u0); // never on a window (its shutter would cover the lamp)
+    const v = u == null ? null : fv(u);
+    if (v != null) lamp('front', `front.wall${n}`, `Facade wall light ${n}`, 'updown', r3(u), v + 0.2, { y: r3(raise + 1.9), led: 3000 });
   });
   // LED line along the facade where the first floor starts (washing the floor above)
   // the facade's own length (where the ground floor's rooms are, not a driveway beside them)
@@ -308,9 +328,10 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
     spread(Math.max(2, Math.round(stoneL / 2.5)), stoneL).forEach((v, i) => lamp('back', `back.bollard${i + 1}`, `Garden bollard ${i + 1}`, 'garden', stoneU + (i % 2 ? 0.7 : -0.7), stoneV0 + stoneL / 2 + v, { led: 3000 }));
   }
   // facade wall lights on the back
-  spread(4, along - 1.6).forEach((u, i) => {
-    const v = facadeV('back', u);
-    if (v != null) lamp('back', `back.wall${i + 1}`, `Back wall light ${i + 1}`, 'updown', u, v + 0.2, { y: r3(raise + 1.9), led: 3000 });
+  spread(4, along - 1.6).forEach((u0, i) => {
+    const u = clearOfWindows('back', u0);
+    const v = u == null ? null : facadeV('back', u);
+    if (v != null) lamp('back', `back.wall${i + 1}`, `Back wall light ${i + 1}`, 'updown', r3(u), v + 0.2, { y: r3(raise + 1.9), led: 3000 });
   });
   // four garden speakers round the lawn
   [[-W / 2 + 1, 3.6], [W / 2 - 1, 3.6], [-W / 2 + 1, Db - 2.6], [W / 2 - 1, Db - 2.6]].forEach(([u, v], i) =>
