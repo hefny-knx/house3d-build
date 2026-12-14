@@ -311,7 +311,7 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   for (const [v, rot] of [[poolV - poolD / 2 + 0.06, 0], [poolV + poolD / 2 - 0.06, 180]]) {
     spread(nPool, mainW).forEach((u) => { np++; lamp('back', `back.pool${np}`, `Pool light ${np}`, 'poolLight', r3(mainU + u), r3(v), { rot, led: '#38c8ff' }); });
   }
-  lamp('back', 'back.poolLed', 'Pool LED', 'poolLed', poolU, poolV, { length: r3(poolW), depth: r3(poolD), led: '#2fb6ff' });
+  lamp('back', 'back.poolLed', 'Pool LED', 'poolLed', poolU, poolV, { length: r3(poolW), depth: r3(poolD), led: '#2fb6ff', hitLength: r3(mainW), hitX: r3(-(poolW - mainW) / 2) });
   lamp('back', 'back.jacuzzi', 'Jacuzzi', 'jacuzzi', r3(poolU + poolW / 2 - spaW / 2), poolV, { length: r3(spaW - 0.15), depth: r3(poolD - 0.1), led: '#7fe8ff' });
   // the bar, on the far side from the pergola, by the terrace
   const barU = W / 2 - side - 1.6;
