@@ -32,7 +32,7 @@ function cut(a, b) {
  * to add to it. opts: front ('south' | 'north' | 'east' | 'west': where the street is),
  * frontDepth (m), backDepth (m), side (m of garden beside the house).
  */
-export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth = 15, side = 1.5, raise = 0.48 } = {}) {
+export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth = 15, side = 1.5, raise = 0.48, floors = 'all' } = {}) {
   const levels = Array.isArray(doc.levels) && doc.levels.length ? doc.levels : [{ id: 'main' }];
   const house = levels.filter((l) => !l.landscape);
   const firstId = house[0]?.id;
@@ -106,7 +106,7 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   for (const g of groundRooms) inside = inside.flatMap((p) => cut(p, g));
   inside = inside.filter((p) => p.w > 0.05 && p.d > 0.05);
 
-  const level = { id: LANDSCAPE_ID, name: 'Landscape', landscape: true, front, frontDepth, backDepth, side, raise };
+  const level = { id: LANDSCAPE_ID, name: 'Landscape', landscape: true, front, frontDepth, backDepth, side, raise, ...(floors === 'ground' ? { floors } : {}) };
   const room = (id, name, r, extra = {}) => ({ id, name, rect: [r3(r.x), r3(r.z), r3(r.w), r3(r.d)], floor: 'grass', level: LANDSCAPE_ID, ...extra });
   const rooms = [room('yard.front', 'Front yard', frontRect), room('yard.back', 'Backyard', backRect)];
   [...sides, ...inside].forEach((r, i) => rooms.push(room(`yard.back.${i + 2}`, 'Backyard', r, { partOf: 'yard.back' })));
@@ -213,12 +213,19 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   });
   // wall lights on the facade: either side of the front door, and at both ends
   const dw = (door?.w ?? 1) / 2 + 0.4;
-  [[doorU - dw, 1], [doorU + dw, 2], [-along / 2 + 0.8, 3], [along / 2 - 0.8, 4]].forEach(([u, n]) => {
+  [[doorU - dw, 1], [doorU + dw, 2], [Math.min(...indoorGround.flatMap((g) => [[g.x, g.z], [g.x + g.w, g.z + g.d]].map(([x, z]) => (x - cx) * tx + (z - cz) * tz))) + 0.8, 3], [Math.max(...indoorGround.flatMap((g) => [[g.x, g.z], [g.x + g.w, g.z + g.d]].map(([x, z]) => (x - cx) * tx + (z - cz) * tz))) - 0.8, 4]].forEach(([u, n]) => {
     const v = fv(u);
     if (v != null) lamp('front', `front.wall${n}`, `Facade wall light ${n}`, 'updown', u, v + 0.2, { y: r3(raise + 1.9), led: 3000 });
   });
   // LED line along the facade where the first floor starts (washing the floor above)
-  if (upper) lamp('front', 'front.led', 'Facade LED', 'facadeLed', 0, 0.2, { y: r3(floorTop + 0.1), length: r3(Math.min(along - 0.8, 14)), wash: 1.8, led: 3000 });
+  // the facade's own length (where the ground floor's rooms are, not a driveway beside them)
+  const us = indoorGround.flatMap((g) => [[g.x, g.z], [g.x + g.w, g.z + g.d]].map(([x, z]) => (x - cx) * tx + (z - cz) * tz));
+  const fu0 = Math.min(...us), fu1 = Math.max(...us);
+  const ledU = r3((fu0 + fu1) / 2);
+  const ledL = r3(Math.min(fu1 - fu0 - 0.8, 14));
+  // (only the ground floor on show: along its top, washing down)
+  if (upper && floors !== 'ground') lamp('front', 'front.led', 'Facade LED', 'facadeLed', ledU, 0.2, { y: r3(floorTop + 0.1), length: ledL, wash: 1.8, led: 3000 });
+  else lamp('front', 'front.led', 'Facade LED', 'facadeLed', ledU, (fv(ledU) ?? 0) + 0.2, { y: r3(raise + H0 - 0.2), length: ledL, wash: 1.6, down: true, led: 3000 });
   // two olive trees at the corners, each with a spike light, and shrubs along the front wall
   [-1, 1].forEach((sgn, i) => {
     const u = sgn * (W / 2 - 1.2);
@@ -308,7 +315,7 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
 /** The plan with its landscape (re)made: the old landscape's rooms, pieces and lamps go first. */
 export function withLandscape(doc, opts = {}) {
   const old = (doc.levels || []).find((l) => l.landscape);
-  const o = { front: old?.front, frontDepth: old?.frontDepth, backDepth: old?.backDepth, side: old?.side, raise: old?.raise, ...opts };
+  const o = { front: old?.front, frontDepth: old?.frontDepth, backDepth: old?.backDepth, side: old?.side, raise: old?.raise, floors: old?.floors, ...opts };
   for (const k of Object.keys(o)) if (o[k] == null) delete o[k];
   const out = structuredClone(doc);
   if (!Array.isArray(out.levels) || !out.levels.length) {
