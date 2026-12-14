@@ -288,18 +288,31 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   put('back', 'armchair', pu + pw / 2 - 0.75, pv + 0.1, -90, { color: '#d8d1c4' });
   put('back', 'coffeeTable', pu, pv + 0.3, 0, { width: 1.1 });
   lamp('back', 'back.pergola', 'Pergola light', 'linear', pu, pv, { y: 2.55, length: r3(pw - 0.8), led: 2700 });
+  lamp('back', 'back.pergola2', 'Pergola light 2', 'linear', pu, pv - pd / 2 + 0.6, { y: 2.55, length: r3(pw - 0.8), led: 2700 });
+  lamp('back', 'back.pergola3', 'Pergola light 3', 'linear', pu, pv + pd / 2 - 0.6, { y: 2.55, length: r3(pw - 0.8), led: 2700 });
+  lamp('back', 'back.pergolaRing', 'Pergola pendant', 'ring', pu, pv + 0.3, { y: 2.1, top: 2.7, length: 0.9, led: 2700 });
   // the pool, its loungers and lights
   const poolW = Math.min(9, Math.max(5, W * 0.42));
   const poolD = Math.min(4.5, Math.max(3, Db * 0.27));
   const poolU = W / 2 - side - poolW / 2 - 1.2;
   const poolV = Math.max(4.4 + 2.4, Db * 0.55);
-  put('back', 'pool', poolU, poolV, 0, { width: r3(poolW), depth: r3(poolD) });
+  const spaW = Math.min(2.4, poolW * 0.28); // the jacuzzi, at the pool's +u end
+  put('back', 'pool', poolU, poolV, 0, { width: r3(poolW), depth: r3(poolD), spa: r3(spaW) });
   const deckV = poolV + poolD / 2 + 0.35 + 1.1;
   put('back', 'deck', poolU, deckV, 0, { size: [r3(poolW + 0.7), 2.2] });
   const nLoung = Math.max(2, Math.min(4, Math.floor(poolW / 1.6)));
   spread(nLoung, poolW - 2.2).forEach((u) => put('back', 'lounger', poolU - 0.6 + u, deckV, 180));
   put('back', 'parasol', poolU + poolW / 2 - 0.6, deckV, 0, { size: 2.4 });
-  spread(3, poolW - 1.6).forEach((u, i) => lamp('back', `back.pool${i + 1}`, `Pool light ${i + 1}`, 'poolLight', poolU + u, poolV - poolD / 2 + 0.55, { led: '#38c8ff' }));
+  // pool lights in both long side walls of the pool (facing into the water), the jacuzzi apart
+  const mainW = poolW - spaW - 0.15;
+  const mainU = poolU - poolW / 2 + mainW / 2;
+  const nPool = Math.max(2, Math.round(mainW / 2.4));
+  let np = 0;
+  for (const [v, rot] of [[poolV - poolD / 2 + 0.06, 0], [poolV + poolD / 2 - 0.06, 180]]) {
+    spread(nPool, mainW).forEach((u) => { np++; lamp('back', `back.pool${np}`, `Pool light ${np}`, 'poolLight', r3(mainU + u), r3(v), { rot, led: '#38c8ff' }); });
+  }
+  lamp('back', 'back.poolLed', 'Pool LED', 'poolLed', poolU, poolV, { length: r3(poolW), depth: r3(poolD), led: '#2fb6ff' });
+  lamp('back', 'back.jacuzzi', 'Jacuzzi', 'jacuzzi', r3(poolU + poolW / 2 - spaW / 2), poolV, { length: r3(spaW - 0.15), depth: r3(poolD - 0.1), led: '#7fe8ff' });
   // the bar, on the far side from the pergola, by the terrace
   const barU = W / 2 - side - 1.6;
   put('back', 'bar', barU, 4.6, 0, { width: 2.4 });
