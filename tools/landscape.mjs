@@ -32,7 +32,7 @@ function cut(a, b) {
  * to add to it. opts: front ('south' | 'north' | 'east' | 'west': where the street is),
  * frontDepth (m), backDepth (m), side (m of garden beside the house).
  */
-export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth = 15, side = 1.5 } = {}) {
+export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth = 15, side = 1.5, raise = 0.48 } = {}) {
   const levels = Array.isArray(doc.levels) && doc.levels.length ? doc.levels : [{ id: 'main' }];
   const house = levels.filter((l) => !l.landscape);
   const firstId = house[0]?.id;
@@ -40,7 +40,8 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   const rect = (r) => ({ x: r.rect[0], z: r.rect[1], w: r.rect[2], d: r.rect[3] });
   const houseRooms = doc.rooms.filter((r) => house.some((l) => onLevel(r, l.id)));
   const groundRooms = doc.rooms.filter((r) => onLevel(r, firstId)).map(rect);
-  const B = box(houseRooms.map(rect));
+  // the garden follows the ground floor (the floors above sit on it)
+  const B = box(groundRooms.length ? groundRooms : houseRooms.map(rect));
   const H0 = house[0]?.wallHeight ?? doc.wallHeight ?? 2.6;
 
   // A frame on the front facade: t along it, f out to the street; the back uses -t, -f.
@@ -105,7 +106,7 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   for (const g of groundRooms) inside = inside.flatMap((p) => cut(p, g));
   inside = inside.filter((p) => p.w > 0.05 && p.d > 0.05);
 
-  const level = { id: LANDSCAPE_ID, name: 'Landscape', landscape: true, front, frontDepth, backDepth, side };
+  const level = { id: LANDSCAPE_ID, name: 'Landscape', landscape: true, front, frontDepth, backDepth, side, raise };
   const room = (id, name, r, extra = {}) => ({ id, name, rect: [r3(r.x), r3(r.z), r3(r.w), r3(r.d)], floor: 'grass', level: LANDSCAPE_ID, ...extra });
   const rooms = [room('yard.front', 'Front yard', frontRect), room('yard.back', 'Backyard', backRect)];
   [...sides, ...inside].forEach((r, i) => rooms.push(room(`yard.back.${i + 2}`, 'Backyard', r, { partOf: 'yard.back' })));
@@ -119,42 +120,86 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   };
   const spread = (n, w) => Array.from({ length: n }, (_, i) => -w / 2 + (w * (i + 0.5)) / n);
   const upper = house[1];
-  const floorTop = (doc.levels?.length ? H0 + 0.3 : H0); // where the first floor starts
+  // the house stands on a podium "raise" m over the garden (steps up to the front door)
+  const floorTop = raise + H0 + 0.3; // where the first floor starts, from the garden
 
   /* ---------- front yard ---------- */
-  // the entrance: a front door on the ground floor's front wall, else the middle
-  let doorU = 0;
+  // the front door: a door on the ground floor's front wall; none there: one is made in the middle
+  let door = null;
   for (const o of doc.openings || []) {
     if (o.type !== 'door' || !onLevel(o, firstId)) continue;
     const mid = [(o.from[0] + o.to[0]) / 2, (o.from[1] + o.to[1]) / 2];
     const u = r3((mid[0] - cx) * tx + (mid[1] - cz) * tz);
     const out = (mid[0] - cx) * fx + (mid[1] - cz) * fz - across / 2;
     const v = facadeV('front', u);
-    if (v != null && Math.abs(out - v) < 0.3) { doorU = u; break; }
+    if (v != null && Math.abs(out - v) < 0.3) { door = { u, v, w: Math.hypot(o.to[0] - o.from[0], o.to[1] - o.from[1]), head: o.head ?? 2.1 }; break; }
+  }
+  const openings = [];
+  if (!door) {
+    const v = facadeV('front', 0);
+    if (v != null) {
+      door = { u: 0, v, w: 1.2, head: 2.3 };
+      const a = at('front', -0.6, v);
+      const b = at('front', 0.6, v);
+      openings.push({ type: 'door', from: a, to: b, head: 2.3, level: firstId });
+    }
   }
   const Df = frontDepth;
   const fv = (u) => facadeV('front', u);
-  const doorV = fv(doorU) ?? 0;
-  const landing = 1;
-  const stepsD = 3 * 0.32 + landing;
-  put('front', 'porchSteps', doorU, doorV + stepsD / 2, 0, { width: 2.4, steps: 3, landing });
-  lamp('front', 'front.steps', 'Entrance steps LED', 'stepLed', doorU, doorV + stepsD / 2, { length: 2.4, steps: 3, landing, led: 3000 });
-  const pathL = Df - doorV - stepsD;
-  if (pathL > 0.3) put('front', 'pavers', doorU, Df - pathL / 2, 0, { size: [1.6, r3(pathL)] });
-  // the low front wall with its gate
-  const gateW = 3.2;
-  const leftW = doorU - gateW / 2 + W / 2;
-  const rightW = W / 2 - (doorU + gateW / 2);
-  if (leftW > 0.3) put('front', 'gardenWall', -W / 2 + leftW / 2, Df - 0.11, 0, { width: r3(leftW), height: 1.1 });
-  if (rightW > 0.3) put('front', 'gardenWall', doorU + gateW / 2 + rightW / 2, Df - 0.11, 0, { width: r3(rightW), height: 1.1 });
-  put('front', 'gate', doorU, Df - 0.11, 0, { width: gateW, height: 1.1 });
+  const doorU = door?.u ?? 0;
+  const doorV = door?.v ?? 0;
+  const steps = Math.max(1, Math.round(raise / 0.16));
+  const landing = 1.2;
+  const stepsD = steps * 0.32 + landing;
+  const stepsW = Math.max(2.4, (door?.w ?? 1) + 1.4);
+  const stepsV = doorV + 0.1 + stepsD / 2; // the landing against the wall's outer face
+  if (door) {
+    put('front', 'entryDoor', doorU, doorV, 0, { width: r3(door.w), height: door.head, raise });
+    if (raise > 0.05) {
+      put('front', 'porchSteps', doorU, stepsV, 0, { width: r3(stepsW), steps, landing });
+      lamp('front', 'front.steps', 'Entrance steps LED', 'stepLed', doorU, stepsV, { length: r3(stepsW), steps, landing, led: 3000 });
+    }
+  }
+  // the boundary: a wall all round the plot, with a door to the path and a car gate to a driveway
+  const gates = [[doorU, 1.4, 'door']];
+  // a driveway (an outdoor room of the ground floor) reaching the front: the car gate in front of it
+  for (const r of doc.rooms.filter((x) => onLevel(x, firstId) && x.outdoor)) {
+    const g = rect(r);
+    const cs = [[g.x, g.z], [g.x + g.w, g.z], [g.x, g.z + g.d], [g.x + g.w, g.z + g.d]].map(([x, z]) => [(x - cx) * tx + (z - cz) * tz, (x - cx) * fx + (z - cz) * fz - across / 2]);
+    if (Math.max(...cs.map((c) => c[1])) < -0.05) continue;
+    const u0 = Math.min(...cs.map((c) => c[0])), u1 = Math.max(...cs.map((c) => c[0]));
+    gates.push([r3((u0 + u1) / 2), r3(Math.min(5, u1 - u0)), 'car']);
+    put('front', 'pavers', r3((u0 + u1) / 2), Df / 2, 0, { size: [r3(u1 - u0), Df] });
+  }
+  gates.sort((a, b) => a[0] - b[0]);
+  const WALL_H = 1.9;
+  let from = -W / 2;
+  for (const [u, w, kind] of [...gates, [W / 2 + 0.11, 0, 'end']]) {
+    const to = u - w / 2;
+    if (to - from > 0.2) put('front', 'gardenWall', r3((from + to) / 2), Df - 0.11, 0, { width: r3(to - from), height: WALL_H });
+    if (kind !== 'end') put('front', 'gate', u, Df - 0.11, 0, { width: w, height: kind === 'car' ? 1.8 : 2.1, kind });
+    from = u + w / 2;
+  }
+  // the side walls run the whole plot, front wall to back wall
+  const sideLen = Df + across + backDepth;
+  for (const sgn of [-1, 1]) {
+    const [x, z] = at('front', sgn * (W / 2 - 0.11), Df - sideLen / 2);
+    furniture.push({ type: 'gardenWall', pos: [x, z], rot: rotOf('front', 90), level: LANDSCAPE_ID, width: r3(sideLen), height: WALL_H });
+  }
+  // the path from the steps to the door in the wall
+  const pathFrom = door && raise > 0.05 ? stepsV + stepsD / 2 : doorV + 0.1;
+  const pathL = Df - 0.22 - pathFrom;
+  if (pathL > 0.3) put('front', 'pavers', doorU, pathFrom + pathL / 2, 0, { size: [1.6, r3(pathL)] });
+  // the door in the boundary wall: a light either side of it, on the wall
+  [-1, 1].forEach((sgn, i) => lamp('front', `front.gatelight${i + 1}`, `Gate light ${i + 1}`, 'garden', doorU + sgn * 1.0, Df - 0.45, { led: 3000 }));
+  const busy = (u, half) => gates.some(([g, w]) => Math.abs(u - g) < w / 2 + half + 0.3) || Math.abs(u - doorU) < stepsW / 2 + half + 0.2;
   // planters against the facade either side of the steps, each with an uplight
-  const bedW = Math.max(1.2, Math.min(3, (along / 2 - Math.abs(doorU) - 1.8) * 0.8));
+  const bedW = Math.max(1.2, Math.min(2.6, (along / 2 - Math.abs(doorU) - stepsW / 2 - 0.6) * 0.7));
   const beds = [];
   [-1, 1].forEach((sgn, i) => {
-    const u = doorU + sgn * (1.2 + 0.4 + bedW / 2);
+    const u = doorU + sgn * (stepsW / 2 + 0.35 + bedW / 2);
     const v = fv(u);
-    if (v == null || Math.abs(u) + bedW / 2 > along / 2) return;
+    if (v == null || Math.abs(u) + bedW / 2 > along / 2 || busy(u, bedW / 2) && Math.abs(u - doorU) > stepsW) return;
     beds.push(u);
     put('front', 'planter', u, v + 0.45, 0, { width: r3(bedW), depth: 0.6, height: 0.5, seed: i });
     lamp('front', `front.planter${i + 1}`, `Planter light ${i + 1}`, 'uplight', u, v + 0.45, { y: 0.52, beam: true, reach: 1.6, intensity: 3, led: 3000 });
@@ -163,35 +208,32 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   const nUp = Math.max(2, Math.round(along / 2.6));
   spread(nUp, along - 1).forEach((u, i) => {
     const v = fv(u);
-    if (v == null || Math.abs(u - doorU) < 1.6 || beds.some((b) => Math.abs(u - b) < bedW / 2 + 0.25)) return;
+    if (v == null || busy(u, 0.2) || beds.some((b) => Math.abs(u - b) < bedW / 2 + 0.25)) return;
     lamp('front', `front.up${i + 1}`, `Facade uplight ${i + 1}`, 'uplight', u, v + 0.35, { beam: true, reach: floorTop + 0.6, intensity: 6, led: 3000 });
   });
-  // wall lights on the facade: by the door, and at both ends
-  [[doorU - 1.5, 1], [doorU + 1.5, 2], [-along / 2 + 0.8, 3], [along / 2 - 0.8, 4]].forEach(([u, n]) => {
+  // wall lights on the facade: either side of the front door, and at both ends
+  const dw = (door?.w ?? 1) / 2 + 0.4;
+  [[doorU - dw, 1], [doorU + dw, 2], [-along / 2 + 0.8, 3], [along / 2 - 0.8, 4]].forEach(([u, n]) => {
     const v = fv(u);
-    if (v != null) lamp('front', `front.wall${n}`, `Facade wall light ${n}`, 'updown', u, v + 0.2, { y: 2.1, led: 3000 });
+    if (v != null) lamp('front', `front.wall${n}`, `Facade wall light ${n}`, 'updown', u, v + 0.2, { y: r3(raise + 1.9), led: 3000 });
   });
   // LED line along the facade where the first floor starts (washing the floor above)
   if (upper) lamp('front', 'front.led', 'Facade LED', 'facadeLed', 0, 0.2, { y: r3(floorTop + 0.1), length: r3(Math.min(along - 0.8, 14)), wash: 1.8, led: 3000 });
-  // bollards along the path
-  let nb = 0;
-  for (const v of [doorV + stepsD + 0.5, Df - 0.8].filter((v, i, a) => (i === 0 ? v < Df - 0.4 : v - a[0] > 0.9))) {
-    for (const sgn of [-1, 1]) { nb++; lamp('front', `front.bollard${nb}`, `Path bollard ${nb}`, 'garden', doorU + sgn * 1.05, v, { led: 3000 }); }
-  }
   // two olive trees at the corners, each with a spike light, and shrubs along the front wall
   [-1, 1].forEach((sgn, i) => {
     const u = sgn * (W / 2 - 1.2);
+    if (busy(u, 0.8)) return;
     put('front', 'tree', u, Df / 2, 0, { height: 3.2, kind: 'olive', seed: i });
     lamp('front', `front.spike${i + 1}`, `Tree spike ${i + 1}`, 'spike', u, Df / 2 + 0.9, { rot: 180, tilt: 18, reach: 3.2, led: 3000 });
   });
   for (let u = -W / 2 + 2.4; u < W / 2 - 2.3; u += 1.3) {
-    if (Math.abs(u - doorU) < 2.4) continue;
-    put('front', 'shrub', r3(u), Df - 0.65, 0, { size: 0.7, seed: Math.round(u * 10) });
+    if (busy(u, 0.5)) continue;
+    put('front', 'shrub', r3(u), Df - 0.7, 0, { size: 0.7, seed: Math.round(u * 10) });
   }
   // spike lights (حربات) in the bed along the front wall, aimed back at the facade
   spread(4, W - 3).forEach((u, i) => {
-    if (Math.abs(u - doorU) < 2.2) return;
-    lamp('front', `front.bedspike${i + 1}`, `Front spike ${i + 1}`, 'spike', u, Df - 1.25, { rot: 180, tilt: 35, reach: 3, led: 3000 });
+    if (busy(u, 0.4)) return;
+    lamp('front', `front.bedspike${i + 1}`, `Front spike ${i + 1}`, 'spike', u, Df - 1.3, { rot: 180, tilt: 35, reach: 3, led: 3000 });
   });
 
   /* ---------- backyard ---------- */
@@ -236,9 +278,7 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
     lamp('back', `back.tree${i + 1}`, `Tree uplight ${i + 1}`, 'uplight', u + 0.45, Db - 1.4 + 0.5, { beam: true, reach: palm ? 5 : 4.2, intensity: 7, led: 3000 });
   });
   put('back', 'hedge', 0, Db - 0.45, 0, { width: r3(W - 0.4), height: 1.2, depth: 0.6 });
-  put('back', 'gardenWall', 0, Db - 0.11, 0, { width: r3(W), height: 2 });
-  // the side walls of the backyard
-  for (const sgn of [-1, 1]) put('back', 'gardenWall', sgn * (W / 2 - 0.11), Db / 2 + 0.2, 90, { width: r3(Db - 0.4), height: 2 });
+  put('back', 'gardenWall', 0, Db - 0.11, 0, { width: r3(W), height: WALL_H });
   // spike lights (حربات) along both sides of the garden, aimed at the side walls
   const nSide = Math.max(2, Math.round((Db - 6) / 3));
   [-1, 1].forEach((sgn, k) => spread(nSide, Db - 6).forEach((v, i) => {
@@ -256,19 +296,19 @@ export function makeLandscape(doc, { front = 'south', frontDepth = 4, backDepth 
   // facade wall lights on the back
   spread(4, along - 1.6).forEach((u, i) => {
     const v = facadeV('back', u);
-    if (v != null) lamp('back', `back.wall${i + 1}`, `Back wall light ${i + 1}`, 'updown', u, v + 0.2, { y: 2.1, led: 3000 });
+    if (v != null) lamp('back', `back.wall${i + 1}`, `Back wall light ${i + 1}`, 'updown', u, v + 0.2, { y: r3(raise + 1.9), led: 3000 });
   });
   // four garden speakers round the lawn
   [[-W / 2 + 1, 3.6], [W / 2 - 1, 3.6], [-W / 2 + 1, Db - 2.6], [W / 2 - 1, Db - 2.6]].forEach(([u, v], i) =>
     lamp('back', `back.speaker${i + 1}`, `Garden speaker ${i + 1}`, 'speaker', u, v, { style: 'garden', rot: u < 0 ? 90 : -90 }));
 
-  return { level, rooms, furniture, lights };
+  return { level, rooms, furniture, lights, openings };
 }
 
 /** The plan with its landscape (re)made: the old landscape's rooms, pieces and lamps go first. */
 export function withLandscape(doc, opts = {}) {
   const old = (doc.levels || []).find((l) => l.landscape);
-  const o = { front: old?.front, frontDepth: old?.frontDepth, backDepth: old?.backDepth, side: old?.side, ...opts };
+  const o = { front: old?.front, frontDepth: old?.frontDepth, backDepth: old?.backDepth, side: old?.side, raise: old?.raise, ...opts };
   for (const k of Object.keys(o)) if (o[k] == null) delete o[k];
   const out = structuredClone(doc);
   if (!Array.isArray(out.levels) || !out.levels.length) {
@@ -282,7 +322,9 @@ export function withLandscape(doc, opts = {}) {
   const before = new Map((out.lights || []).filter((l) => gone.has(l.room)).map((l) => [l.id, l]));
   out.lights = (out.lights || []).filter((l) => !gone.has(l.room));
   out.levels = out.levels.filter((l) => !l.landscape);
+  out.openings = (out.openings || []).filter((x) => !x.landscape);
   const made = makeLandscape(out, o);
+  out.openings.push(...made.openings.map((x) => ({ ...x, landscape: true })));
   out.levels.push(made.level);
   out.rooms.push(...made.rooms);
   out.furniture.push(...made.furniture);
